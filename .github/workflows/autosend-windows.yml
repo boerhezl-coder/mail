@@ -1,0 +1,52 @@
+# Build just the patched Windows x64 executable. The upstream Windows job in
+# native-platforms.yml also stages PDFium, runs GUI smoke tests, builds an Inno
+# Setup installer and installs/removes an MSIX package; those steps are fragile
+# on a fork and would block the artifact. This one only compiles and uploads.
+name: Autosend Windows x64
+
+on:
+  push:
+    branches: [autosend-mcp]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  # RUSTFLAGS replaces .cargo/config.toml's rustflags, so keep the stack size.
+  # +crt-static matches the official portable build (no VC++ runtime needed).
+  RUSTFLAGS: "-C target-feature=+crt-static -C link-arg=/STACK:8000000"
+  # Upstream .cargo/config.toml sets jobs = 1 because Slint's generated
+  # library can exhaust 16 GiB. Keep it: this build is slow but reliable.
+  # To trade memory for speed, uncomment the next line:
+  # CARGO_BUILD_JOBS: 2
+
+jobs:
+  build:
+    name: Build flectar-mail.exe
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: autosend-windows-x64
+          cache-on-failure: true
+
+      - name: Build release binary
+        shell: bash
+        run: |
+          cargo build --locked --release \
+            --no-default-features --features remote-content,gpu-renderer \
+            --bin flectar-mail
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: flectar-mail-autosend-windows-x64
+          path: target/release/flectar-mail.exe
+          if-no-files-found: error

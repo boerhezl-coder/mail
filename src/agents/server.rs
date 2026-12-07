@@ -17,7 +17,7 @@ use flectar_mail_core::{
     models::{
         ActionKind, ActionParams, ActionTarget, Address, AgentAccess, AgentOutcome, FolderInfo,
         MailProtocol, MessageCursor, MessageDetail, MessageSearchCursor, MessageSummary,
-        PerformActionArgs, SaveDraftArgs, now_ms,
+        PerformActionArgs, QueueSendArgs, SaveDraftArgs, now_ms,
     },
 };
 use serde_json::{Map, Value, json};
@@ -312,6 +312,9 @@ async fn call(
         "move_messages" => move_messages(core, access, limiter, &scope, arguments).await,
         "label_messages" => label_messages(core, access, limiter, &scope, arguments).await,
         "send_draft" => send_draft(core, access, &scope, arguments, agent).await,
+        "send_message" => {
+            send_message(core, access, limiter, &scope, arguments, agent).await
+        }
         _ => Err(Failure::Failed(format!("There's no tool named {tool}."))),
     }
 }
@@ -1063,16 +1066,24 @@ fn draft_text(arguments: Arguments<'_>) -> Result<Option<String>, Failure> {
     Ok(Some(text.replace("\r\n", "\n")))
 }
 
-async fn create_draft(
+/// A message an agent wrote, saved as a draft and ready to be reviewed or sent.
+struct ComposedDraft {
+    draft_id: i64,
+    account_id: i64,
+    from: String,
+    recipients: usize,
+}
+
+/// Parses a message an agent wants to write and saves it as a draft. Both
+/// `create_draft`, which leaves the draft for the user, and `send_message`,
+/// which queues its send, start here, so the two accept the same message and
+/// apply the same account and length checks.
+async fn compose_draft(
     core: &Core,
-    access: &AgentAccess,
     scope: &Scope,
     arguments: Arguments<'_>,
     agent: &str,
-) -> Result<Answer, Failure> {
-    if !access.can_write_drafts {
-        return Err(Failure::Refused(DRAFTS_OFF.to_owned()));
-    }
+) -> Result<ComposedDraft, Failure> {
     // A reply goes in its message's conversation, from its account. Mail on
     // this device is answered from an email account, as in the composer.
     let (account_id, reply_to) = match arguments.integer("reply_to_message_id")? {
@@ -1138,15 +1149,86 @@ async fn create_draft(
             agent.to_owned(),
         )
         .await?;
+    Ok(ComposedDraft {
+        draft_id,
+        account_id,
+        from,
+        recipients,
+    })
+}
+
+async fn create_draft(
+    core: &Core,
+    access: &AgentAccess,
+    scope: &Scope,
+    arguments: Arguments<'_>,
+    agent: &str,
+) -> Result<Answer, Failure> {
+    if !access.can_write_drafts {
+        return Err(Failure::Refused(DRAFTS_OFF.to_owned()));
+    }
+    let composed = compose_draft(core, scope, arguments, agent).await?;
     Ok(Answer {
         text: format!(
-            "Saved draft {draft_id} in the Drafts of {from}. The user reviews and sends it in \
-             Flectar Mail."
+            "Saved draft {} in the Drafts of {}. The user reviews and sends it in \
+             Flectar Mail.",
+            composed.draft_id, composed.from
         ),
-        structured: json!({ "draft_id": draft_id, "account_id": account_id }),
-        account_id: Some(account_id),
+        structured: json!({
+            "draft_id": composed.draft_id,
+            "account_id": composed.account_id,
+        }),
+        account_id: Some(composed.account_id),
         folder_id: None,
-        items: recipients,
+        items: composed.recipients,
+        changes: Changes::NONE,
+    })
+}
+
+/// Sends a message an agent wrote, without opening a draft for the user to
+/// approve. `can_send_unattended` gates it, and it shares the changes-per-
+/// minute budget so a runaway agent can't flood the account with mail.
+async fn send_message(
+    core: &Core,
+    access: &AgentAccess,
+    limiter: &Mutex<RateLimiter>,
+    scope: &Scope,
+    arguments: Arguments<'_>,
+    agent: &str,
+) -> Result<Answer, Failure> {
+    if !access.can_send_unattended {
+        return Err(Failure::Refused(turned_off("Sending without asking")));
+    }
+    let send_at = arguments.integer("send_at")?;
+    let composed = compose_draft(core, scope, arguments, agent).await?;
+    if composed.recipients == 0 {
+        return Err(Failure::Failed(
+            "The message has no recipients, so it can't be sent.".into(),
+        ));
+    }
+    limit_changes(limiter, 1)?;
+    let queued = core
+        .queue_send(QueueSendArgs {
+            draft_id: composed.draft_id,
+            send_at,
+            remind_at: None,
+        })
+        .await?;
+    Ok(Answer {
+        text: format!(
+            "Queued message {} from {} for sending. It leaves through the account's mail \
+             server once the send is due (at {}).",
+            composed.draft_id, composed.from, queued.dispatch_at
+        ),
+        structured: json!({
+            "draft_id": queued.draft_id,
+            "action_id": queued.action_id,
+            "dispatch_at": queued.dispatch_at,
+            "status": if send_at.is_some() { "scheduled" } else { "queued" },
+        }),
+        account_id: Some(composed.account_id),
+        folder_id: None,
+        items: composed.recipients,
         changes: Changes::NONE,
     })
 }

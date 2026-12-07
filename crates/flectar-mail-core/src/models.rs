@@ -3907,6 +3907,9 @@ pub struct AgentAccess {
     pub can_label: bool,
     /// Send drafts, each one approved in the app first.
     pub can_send: bool,
+    /// Send messages outright, with no approval window. Off by default: this
+    /// lets a local MCP agent send mail unattended.
+    pub can_send_unattended: bool,
 }
 
 impl AgentAccess {

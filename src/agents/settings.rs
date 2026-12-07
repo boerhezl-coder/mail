@@ -88,6 +88,10 @@ pub(crate) fn register(app: &AppWindow, state: &Rc<RefCell<InboxState>>, runtime
         callbacks.change(move |access| access.can_send = allowed);
     });
     let callbacks = Rc::clone(&page);
+    ui.on_set_can_send_unattended(move |allowed| {
+        callbacks.change(move |access| access.can_send_unattended = allowed);
+    });
+    let callbacks = Rc::clone(&page);
     ui.on_set_account_shown(move |account_id, shown| {
         let account_id = i64::from(account_id);
         callbacks.change(move |access| {
@@ -255,6 +259,7 @@ impl Page {
         ui.set_can_move(access.can_move);
         ui.set_can_label(access.can_label);
         ui.set_can_send(access.can_send);
+        ui.set_can_send_unattended(access.can_send_unattended);
         let open = self.open_folders.borrow();
         let rows = accounts
             .iter()

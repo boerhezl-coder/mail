@@ -63,6 +63,9 @@ export global AgentAccess {
     // Agents may ask to send a draft, which opens for the user to check.
     in-out property <bool> can-send;
     callback set-can-send(bool);
+    // Agents may send messages outright, with no approval window. Off by default.
+    in-out property <bool> can-send-unattended;
+    callback set-can-send-unattended(bool);
 
     // Connecting an agent's app: the apps there are instructions for, the
     // chosen one's text to paste, where it goes, and whether the app can

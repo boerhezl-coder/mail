@@ -224,6 +224,16 @@ export component AgentAccessPage inherits VerticalLayout {
                 description-color: root.faint-text;
                 toggled(checked) => { AgentAccess.set-can-send(checked); }
             }
+            Rectangle { height: 1px; background: root.card-border-color; }
+            SettingsSwitchRow {
+                compact: root.compact;
+                title: @tr("Send without asking");
+                description: @tr("Agents can send messages on their own, without opening a draft for you to check. Keep this off unless you fully trust the agent.");
+                checked <=> AgentAccess.can-send-unattended;
+                title-color: root.body-text;
+                description-color: root.faint-text;
+                toggled(checked) => { AgentAccess.set-can-send-unattended(checked); }
+            }
         }
 
         Card {

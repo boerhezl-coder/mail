@@ -1257,6 +1257,14 @@ With Ask to send on, an agent can ask to send a draft. It opens in a window of
 its own, with a note naming the agent, and it's sent only if you send it. One
 draft opens at a time, and a message you're writing stays as it is.
 
+With **Send without asking** on, an agent can send a plain-text message on its
+own, with no approval window. The message goes through the account's normal
+send path, so it leaves through SMTP or JMAP once the undo delay passes, or at
+a time the agent gives. It shares the per-minute limit with the other changes,
+appears in the activity log, and cannot be taken back once it has gone out.
+Keep this off unless you fully trust the agent: mail an agent reads is
+untrusted data, and no agent is immune to instructions hidden in it.
+
 The page shows how to add Flectar Mail to Claude Desktop, Claude Code, VS Code,
 Cursor, Zed, LM Studio and Codex, with links that add it to VS Code and LM
 Studio, and the command any other app needs. Its activity log lists what each
